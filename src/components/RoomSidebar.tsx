@@ -10,10 +10,20 @@ import { useNavigate } from 'react-router-dom';
 import { LiveInteractionsPanel } from './LiveInteractions';
 import { usePWAInstall } from './PWAInstallProvider';
 
-export default function RoomSidebar({ roomId }: { roomId: string }) {
-  const { currentRoom, isHost, queue, participants, addToast } = useAppStore();
+import { leaveRoomSafely } from '../lib/roomService';
+
+export default function RoomSidebar({ 
+  roomId, 
+  onLeaveClick, 
+  onSettingsClick 
+}: { 
+  roomId: string; 
+  onLeaveClick?: () => void; 
+  onSettingsClick?: () => void; 
+}) {
+  const { currentRoom, isHost, queue, participants, addToast, userId } = useAppStore();
   const [copied, setCopied] = useState(false);
-  const [activeTab, setActiveTab] = useState<'queue' | 'chat' | 'people'>('queue');
+  const [activeTab, setActiveTab] = useState<'queue' | 'chat' | 'people' | 'settings'>('queue');
   const navigate = useNavigate();
   const { promptInstall, isInstalled } = usePWAInstall();
 
@@ -30,33 +40,52 @@ export default function RoomSidebar({ roomId }: { roomId: string }) {
     });
   };
 
-  const leaveRoom = () => {
-    navigate('/');
+  const leaveRoom = async () => {
+    if (onLeaveClick) {
+      onLeaveClick();
+    } else {
+      await leaveRoomSafely(roomId, userId, isHost);
+      navigate('/');
+    }
   };
 
   return (
     <div className="flex flex-col h-full w-full bg-white select-none">
       {/* QR Section */}
       <div className="p-4 border-b border-gray-200 text-center flex flex-col items-center shrink-0">
-        <div className="inline-block p-2 bg-white rounded-lg mb-3 shadow-sm border border-gray-100">
+        <div className="inline-block p-2 bg-white rounded-2xl mb-3 shadow-md border border-gray-100 hover:scale-105 transition-transform">
           <QRCodeSVG value={roomLink} size={100} fgColor="#000000" />
         </div>
-        <p className="text-[11px] font-bold uppercase tracking-widest text-black mb-3">SCAN TO JOIN ROOM</p>
-        <div className="flex gap-2 w-full max-w-[200px]">
-          <button 
-            onClick={handleCopy}
-            className="flex-1 flex items-center justify-center gap-1.5 py-1.5 bg-black hover:bg-gray-800 rounded border border-gray-200 text-[10px] font-bold uppercase text-white transition-colors"
-          >
-            {copied ? <Check className="w-3 h-3 text-green-400" /> : <LinkIcon className="w-3 h-3" />}
-            {copied ? 'Copied' : 'Link'}
-          </button>
-          <button 
-            onClick={leaveRoom}
-            className="flex-1 flex items-center justify-center gap-1.5 py-1.5 bg-[#ff0000]/10 hover:bg-[#ff0000]/20 rounded border border-[#ff0000]/30 text-[10px] font-bold uppercase text-[#ff0000] transition-colors"
-          >
-            <LogOut className="w-3 h-3" />
-            Leave
-          </button>
+        <p className="text-[10px] font-black uppercase tracking-widest text-gray-500 mb-3">SCAN TO JOIN ROOM</p>
+        <div className="flex flex-col gap-2 w-full max-w-[280px]">
+          {/* Status Label */}
+          <div className="flex justify-center w-full mb-1">
+            {isHost ? (
+              <span className="px-3 py-0.5 bg-red-100 text-red-700 text-[10px] font-bold uppercase tracking-wider rounded border border-red-200">
+                Host Mode
+              </span>
+            ) : (
+              <span className="px-3 py-0.5 bg-gray-100 text-gray-600 text-[10px] font-bold uppercase tracking-wider rounded border border-gray-200">
+                Guest View
+              </span>
+            )}
+          </div>
+          <div className="flex gap-2 w-full">
+            <button 
+              onClick={handleCopy}
+              className="flex-1 flex items-center justify-center gap-1 py-1.5 bg-black hover:bg-gray-800 rounded-xl border border-gray-200 text-[10px] font-bold uppercase text-white transition-all shadow-xs cursor-pointer"
+            >
+              {copied ? <Check className="w-3.5 h-3.5 text-green-400" /> : <LinkIcon className="w-3.5 h-3.5" />}
+              {copied ? 'Copied' : 'Link'}
+            </button>
+            <button 
+              onClick={leaveRoom}
+              className="flex-1 flex items-center justify-center gap-1 py-1.5 bg-red-50 hover:bg-red-100 rounded-xl border border-red-200 text-[10px] font-bold uppercase text-[#ff0000] transition-all shadow-xs cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Leave
+            </button>
+          </div>
         </div>
       </div>
 
@@ -66,27 +95,27 @@ export default function RoomSidebar({ roomId }: { roomId: string }) {
           onClick={() => setActiveTab('queue')}
           className={`flex-1 py-3 text-[10px] font-black uppercase tracking-wider border-b-2 text-center transition-all ${
             activeTab === 'queue'
-              ? 'border-[#ff0000] text-[#ff0000] bg-white font-black'
+              ? 'border-[#ff0000] text-[#ff0000] bg-white font-black shadow-xs'
               : 'border-transparent text-gray-500 hover:text-black hover:bg-gray-100/30'
           }`}
         >
-          Queue ({queue.length})
+          Queue ({queue.filter(q => q.status === 'pending').length})
         </button>
         <button
           onClick={() => setActiveTab('chat')}
           className={`flex-1 py-3 text-[10px] font-black uppercase tracking-wider border-b-2 text-center transition-all flex items-center justify-center gap-1 ${
             activeTab === 'chat'
-              ? 'border-[#ff0000] text-[#ff0000] bg-white font-black'
+              ? 'border-[#ff0000] text-[#ff0000] bg-white font-black shadow-xs'
               : 'border-transparent text-gray-500 hover:text-black hover:bg-gray-100/30'
           }`}
         >
-          Live Chat <span className="w-1.5 h-1.5 bg-[#ff0000] rounded-full animate-ping" />
+          Live Chat <span className="w-1.5 h-1.5 bg-[#ff0000] rounded-full" />
         </button>
         <button
           onClick={() => setActiveTab('people')}
           className={`flex-1 py-3 text-[10px] font-black uppercase tracking-wider border-b-2 text-center transition-all ${
             activeTab === 'people'
-              ? 'border-[#ff0000] text-[#ff0000] bg-white font-black'
+              ? 'border-[#ff0000] text-[#ff0000] bg-white font-black shadow-xs'
               : 'border-transparent text-gray-500 hover:text-black hover:bg-gray-100/30'
           }`}
         >
@@ -103,7 +132,7 @@ export default function RoomSidebar({ roomId }: { roomId: string }) {
         )}
         
         {activeTab === 'chat' && (
-          <LiveInteractionsPanel roomId={roomId} isSidebar={true} />
+          <LiveInteractionsPanel roomId={roomId} isSidebar={true} hideReactions={false} />
         )}
         
         {activeTab === 'people' && (
@@ -129,7 +158,7 @@ export default function RoomSidebar({ roomId }: { roomId: string }) {
           {isInstalled ? "✓ Sonata Installed" : "Install Sonata"}
         </button>
       </div>
-      <Footer className="py-4 text-black bg-gray-50 border-t border-gray-100 shrink-0" />
+      <Footer compact textColor="text-black" className="py-2 bg-gray-50 border-t border-gray-100 shrink-0" />
     </div>
   );
 }

@@ -81,7 +81,7 @@ export const SocialShare: React.FC<SocialShareProps> = ({ roomLink }) => {
       <div className="flex items-center gap-3">
         {shares.map((share, idx) => (
           <a
-            key={idx}
+            key={`share-${idx}`}
             href={share.url}
             target="_blank"
             rel="noopener noreferrer"

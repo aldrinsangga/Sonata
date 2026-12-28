@@ -1,4 +1,4 @@
-import { collection, doc, query, where, getDocs, setDoc, updateDoc, serverTimestamp, getDoc } from 'firebase/firestore';
+import { collection, doc, query, where, getDocs, setDoc, updateDoc, getDoc, deleteDoc } from 'firebase/firestore';
 import { db } from './firebase';
 import { Room, Participant, PlaybackState } from './types';
 import { generateRoomCode } from './utils';
@@ -39,7 +39,9 @@ export async function createRoom(hostId: string): Promise<string> {
   
   // Basic collision check
   let isUnique = false;
-  while (!isUnique) {
+  let attempts = 0;
+  while (!isUnique && attempts < 3) {
+    attempts++;
     try {
       const q = query(collection(db, 'rooms'), where('roomCode', '==', roomCode));
       const snapshot = await getDocs(q);
@@ -49,8 +51,23 @@ export async function createRoom(hostId: string): Promise<string> {
         roomCode = generateRoomCode();
       }
     } catch (error) {
-      handleFirestoreError(error, OperationType.LIST, 'rooms');
+      console.warn("Firestore query collision check warning (offline fallback applied):", error);
+      isUnique = true; // Fall back to proceed offline without locking/crashing the user
     }
+  }
+
+  // Check if the host has an active premium subscription
+  let hostIsPremium = false;
+  try {
+    const userSnap = await getDoc(doc(db, "users", hostId));
+    if (userSnap.exists()) {
+      const userData = userSnap.data();
+      if (userData?.subscription?.status === "premium_active") {
+        hostIsPremium = true;
+      }
+    }
+  } catch (err) {
+    console.warn("Unable to fetch host profile due to offline state, defaulting to free tier:", err);
   }
 
   const roomRef = doc(collection(db, 'rooms'));
@@ -61,14 +78,20 @@ export async function createRoom(hostId: string): Promise<string> {
     roomName: `Karaoke Room ${roomCode}`,
     createdAt: Date.now(),
     status: 'active',
+    isPremium: hostIsPremium,
     settings: {
       autoPlayNext: true,
       loopQueue: false,
-      queueLimit: 50,
+      queueLimit: hostIsPremium ? 200 : 50,
       allowGuestsToAdd: true,
       allowDuplicates: false,
       lockRoom: false,
       searchKaraokeOnly: true,
+      maxPendingPerUser: 3,
+      maxConsecutivePerUser: 4,
+      gaplessEnabled: false,
+      gaplessTransitionDuration: 3,
+      freeSongsPosition: 10,
     }
   };
 
@@ -82,6 +105,7 @@ export async function createRoom(hostId: string): Promise<string> {
   const playbackRef = doc(db, `rooms/${roomRef.id}/playbackState`, 'current');
   const initialPlayback: PlaybackState = {
     currentVideoId: null,
+    currentQueueItemId: null,
     currentPlaybackTime: 0,
     isPlaying: false,
     updatedAt: Date.now()
@@ -107,18 +131,90 @@ export async function getRoomByCode(code: string): Promise<Room | null> {
   }
 }
 
-export async function joinRoomParticipant(roomId: string, userId: string, nickname: string, isHost: boolean) {
+export async function joinRoomParticipant(roomId: string, userId: string, nickname: string, isHost: boolean, avatarUrl?: string) {
   const participantRef = doc(db, `rooms/${roomId}/participants`, userId);
-  const participant: Participant = {
-    id: userId,
-    nickname,
-    role: isHost ? 'host' : 'guest',
-    joinedAt: Date.now(),
-    lastSeen: Date.now(),
-  };
   try {
-    await setDoc(participantRef, participant);
+    const existingSnap = await getDoc(participantRef);
+    const existingData = existingSnap.exists() ? existingSnap.data() : null;
+
+    const participant: any = {
+      id: userId,
+      nickname,
+      avatarUrl: avatarUrl || existingData?.avatarUrl || '',
+      role: isHost ? 'host' : 'guest',
+      joinedAt: existingData?.joinedAt || Date.now(),
+      lastSeen: Date.now(),
+    };
+    await setDoc(participantRef, participant, { merge: true });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `rooms/${roomId}/participants/${userId}`);
   }
 }
+
+export async function leaveRoomSafely(roomId: string, userId: string, isHost: boolean) {
+  if (isHost) {
+    try {
+      const roomRef = doc(db, 'rooms', roomId);
+      const partsSnapshot = await getDocs(collection(db, `rooms/${roomId}/participants`));
+      const parts = partsSnapshot.docs.map(d => d.data() as Participant);
+      const otherParts = parts.filter(p => p.id !== userId && Date.now() - (p.lastSeen || 0) < 60000);
+      
+      if (otherParts.length > 0) {
+        // Pick random participant to be the new host
+        const newHost = otherParts[Math.floor(Math.random() * otherParts.length)];
+        await updateDoc(doc(db, `rooms/${roomId}/participants`, newHost.id), {
+          role: 'host',
+          isHost: true
+        });
+
+        // Check if the new host has active premium
+        let newHostIsPremium = false;
+        try {
+          const userSnap = await getDoc(doc(db, "users", newHost.id));
+          if (userSnap.exists()) {
+            const userData = userSnap.data();
+            if (userData?.subscription?.status === "premium_active") {
+              newHostIsPremium = true;
+            }
+          }
+        } catch (e) {
+          console.error("Error checking new host premium status inside leaveRoomSafely:", e);
+        }
+
+        await updateDoc(roomRef, {
+          hostId: newHost.id,
+          isPremium: newHostIsPremium,
+          "settings.queueLimit": newHostIsPremium ? 200 : 50
+        });
+      }
+    } catch (err) {
+      console.error("Failed to assign new host:", err);
+    }
+  }
+
+  try {
+    await deleteDoc(doc(db, `rooms/${roomId}/participants`, userId));
+  } catch (err) {
+    console.error("Failed to delete participant:", err);
+  }
+}
+
+export async function clearRoomQueueAndPlayback(roomId: string) {
+  try {
+    const playbackRef = doc(db, `rooms/${roomId}/playbackState`, 'current');
+    await updateDoc(playbackRef, {
+      currentVideoId: null,
+      currentPlaybackTime: 0,
+      isPlaying: false,
+      updatedAt: Date.now()
+    });
+
+    const queueRef = collection(db, `rooms/${roomId}/queue`);
+    const snapshot = await getDocs(queueRef);
+    const deletePromises = snapshot.docs.map(docSnap => deleteDoc(doc(db, `rooms/${roomId}/queue`, docSnap.id)));
+    await Promise.all(deletePromises);
+  } catch (err) {
+    console.error("Error clearing room queue and playback on login:", err);
+  }
+}
+

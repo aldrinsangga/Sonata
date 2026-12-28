@@ -1,16 +1,58 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <!-- Google tag (gtag.js) -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-SLR82QCYVJ"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+
+      gtag('config', 'G-SLR82QCYVJ');
+    </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=0" />
-    <title>Sonata | Multiplayer Karaoke</title>
-    <link rel="icon" type="image/jpeg" href="/favicon.jpg" />
+
+    <!-- SEO and Metadata -->
+    <title>Sonata | Karaoke Room</title>
+    <meta name="description" content="Sonata is an interactive karaoke platform for friends and parties. Scan a QR code to easily request songs, queue tracks, and sing along together." />
+    <meta name="keywords" content="karaoke, qr code karaoke, party karaoke, shared song queue, sonata app, karaoke room" />
+    <meta property="og:title" content="Sonata | Karaoke Room" />
+    <meta property="og:description" content="Host a private karaoke room and let friends scan a QR code to queue up tracks and sing along without limits." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Sonata | Karaoke Room" />
+    <meta name="twitter:description" content="Host a private karaoke room and let friends request songs via QR code." />
+
+    <!-- iOS Safari Fullscreen / PWA standalone mode -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Sonata" />
+    
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff0000' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 5 L16 3 L8 5 L6 10 L12 12 L18 14 L16 21 L8 19 L4 14'/%3E%3C/svg%3E" />
     <link rel="manifest" href="/manifest.json" />
     <meta name="theme-color" content="#0F3D2E" />
+
+    <!-- Crisp Chat Integration (Hidden floating bubble by default, triggered via Footer Contact Support) -->
+    <script type="text/javascript">
+      window.$crisp = [];
+      window.CRISP_WEBSITE_ID = "10a7947f-d696-4052-be4f-0da5decaec1c";
+      window.$crisp.push(["safe", true]);
+      window.$crisp.push(["do", "chat:hide"]);
+      window.$crisp.push(["on", "chat:closed", function() {
+        window.$crisp.push(["do", "chat:hide"]);
+      }]);
+      (function(){
+        var d = document;
+        var s = d.createElement("script");
+        s.src = "https://client.crisp.chat/l.js";
+        s.async = 1;
+        d.getElementsByTagName("head")[0].appendChild(s);
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

@@ -77,6 +77,62 @@
         "xOffset": { "type": "number" }
       },
       "required": ["type", "senderName", "createdAt", "xOffset"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "A subscriber profile",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "nickname": { "type": "string" },
+        "trialStartedAt": { "type": "number" },
+        "trialExpiresAt": { "type": "number" },
+        "subscription": {
+          "type": "object",
+          "properties": {
+            "planType": { "type": "string", "enum": ["none", "day", "weekly", "monthly"] },
+            "purchaseDate": { "type": "number" },
+            "expirationDate": { "type": "number" },
+            "status": { "type": "string", "enum": ["free_trial", "premium_active", "expired"] }
+          }
+        },
+        "createdAt": { "type": "number" },
+        "ipAddresses": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["userId", "trialStartedAt", "trialExpiresAt", "subscription", "createdAt"]
+    },
+    "PaymentLog": {
+      "title": "PaymentLog",
+      "description": "A payment verification log",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "nickname": { "type": "string" },
+        "amount": { "type": "number" },
+        "referenceNo": { "type": "string" },
+        "screenshotTimestamp": { "type": "string" },
+        "planType": { "type": "string", "enum": ["day", "weekly", "monthly"] },
+        "approvedAt": { "type": "number" },
+        "status": { "type": "string", "enum": ["approved", "declined"] },
+        "reason": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "userId", "amount", "referenceNo", "planType", "status", "createdAt"]
+    },
+    "Tip": {
+      "title": "Tip",
+      "description": "A payment tip received for a song priority",
+      "type": "object",
+      "properties": {
+        "amount": { "type": "number" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "songTitle": { "type": "string" },
+        "queueItemId": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["amount", "userId", "userName", "createdAt"]
     }
   },
   "firestore": {
@@ -103,6 +159,18 @@
     "/rooms/{roomId}/reactions/{reactionId}": {
       "schema": "LiveReaction",
       "description": "Floating emoji reaction signals"
+    },
+    "/rooms/{roomId}/tips/{tipId}": {
+      "schema": "Tip",
+      "description": "The song priority tips received in the room"
+    },
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Subscriber registration and trial profiles"
+    },
+    "/payments/{paymentId}": {
+      "schema": "PaymentLog",
+      "description": "GCash transaction history logs"
     }
   }
 }

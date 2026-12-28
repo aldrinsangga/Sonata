@@ -7,11 +7,11 @@ export function GlobalToast() {
   const { toasts, removeToast } = useAppStore();
 
   return (
-    <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[9999] flex flex-col items-center gap-2 pointer-events-none w-full max-w-sm px-4">
+    <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[100000] flex flex-col items-center gap-2 pointer-events-none w-full max-w-sm px-4">
       <AnimatePresence>
-        {toasts.map((toast) => (
+        {toasts.map((toast, idx) => (
           <motion.div
-            key={toast.id}
+            key={`toast-${toast.id || idx}-${idx}`}
             initial={{ opacity: 0, y: -20, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -10, scale: 0.95 }}
