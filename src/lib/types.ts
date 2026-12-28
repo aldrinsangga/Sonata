@@ -38,6 +38,8 @@ export interface Participant {
   joinedAt: number;
   lastSeen: number;
   score?: number;
+  isOnline?: boolean;
+  status?: 'online' | 'idle' | 'offline';
 }
 
 export interface QueueItem {

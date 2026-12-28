@@ -239,6 +239,8 @@ export async function joinRoomParticipant(roomId: string, userId: string, nickna
       role: isHost ? 'host' : 'guest',
       joinedAt: existingData?.joinedAt || Date.now(),
       lastSeen: Date.now(),
+      isOnline: true,
+      status: 'online',
     };
     await setDoc(participantRef, participant, { merge: true });
     await upsertUserProfile({

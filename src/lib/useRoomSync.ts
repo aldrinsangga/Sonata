@@ -12,6 +12,9 @@ export function useRoomSync(roomId: string | undefined) {
     setQueue, 
     setPlaybackState,
     userId,
+    nickname,
+    isHost,
+    avatarUrl,
     setIsHost,
     setIsOnline,
     addToast
@@ -22,7 +25,6 @@ export function useRoomSync(roomId: string | undefined) {
     const handleOnline = () => {
       setIsOnline(true);
       addToast("Connection restored. Back online!", "success");
-      // Dispatch custom event for components to auto-retry
       window.dispatchEvent(new CustomEvent('app_online'));
     };
 
@@ -31,7 +33,6 @@ export function useRoomSync(roomId: string | undefined) {
       addToast("Waiting for connection...", "error");
     };
 
-    // Set initial status
     setIsOnline(navigator.onLine);
 
     window.addEventListener('online', handleOnline);
@@ -43,16 +44,17 @@ export function useRoomSync(roomId: string | undefined) {
     };
   }, [setIsOnline, addToast]);
 
+  // Real-time Firestore room subscriptions
   useEffect(() => {
     if (!roomId) return;
 
-    // Sync Room Date
+    // Sync Room Data
     const roomUnsub = onSnapshot(doc(db, 'rooms', roomId), (docSnap) => {
       if (docSnap.exists()) {
         const roomData = docSnap.data() as Room;
         setCurrentRoom(roomData);
-        if (roomData.hostId === userId) {
-          setIsHost(true);
+        if (roomData.hostId) {
+          setIsHost(roomData.hostId === userId);
         }
       } else {
         setCurrentRoom(null);
@@ -61,20 +63,29 @@ export function useRoomSync(roomId: string | undefined) {
       console.log("[Sync] Room snapshot info (operating in offline/reconnect state):", error.message || error);
     });
 
-    // Sync Participants
+    // Sync Participants (all real users in room)
     let partsInitial = true;
     const partUnsub = onSnapshot(collection(db, `rooms/${roomId}/participants`), (snapshot) => {
       const parts: Participant[] = [];
-      snapshot.forEach(d => parts.push({ id: d.id, ...d.data() } as Participant));
+      snapshot.forEach(d => {
+        const data = d.data() as Partial<Participant>;
+        parts.push({
+          ...data,
+          id: d.id,
+          nickname: data.nickname || 'Guest',
+          role: data.role === 'host' ? 'host' : 'guest',
+          joinedAt: data.joinedAt || 0,
+          lastSeen: data.lastSeen || 0,
+        });
+      });
       setParticipants(parts);
 
       if (!partsInitial) {
         snapshot.docChanges().forEach((change) => {
           if (change.type === 'added') {
             const part = { id: change.doc.id, ...change.doc.data() } as Participant;
-            // Only toast if it's someone else joining recently
             if (part.id !== userId && Date.now() - (part.joinedAt || 0) < 10000) {
-              useAppStore.getState().addToast(`${part.nickname} joined the room`, 'info');
+              useAppStore.getState().addToast(`${part.nickname || 'Guest'} joined the room`, 'info');
             }
           }
         });
@@ -101,13 +112,9 @@ export function useRoomSync(roomId: string | undefined) {
         }
       });
       
-      // Sort client-side chronologically by addedAt
       q.sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
 
-      // Find the currently playing song (if any)
       const playingSong = q.find(item => item.status === 'playing');
-
-      // Filter out all pending items from q
       const pendingSongs = q.filter(item => item.status === 'pending');
 
       const sortedQueue: QueueItem[] = [];
@@ -124,7 +131,6 @@ export function useRoomSync(roomId: string | undefined) {
         });
       });
 
-      // Include played songs so that history is populated
       const playedSongs = q.filter(item => item.status === 'played');
       playedSongs.forEach((item) => {
         sortedQueue.push({
@@ -136,15 +142,14 @@ export function useRoomSync(roomId: string | undefined) {
       setQueue(sortedQueue);
 
       if (!queueInitial) {
-         snapshot.docChanges().forEach((change) => {
-           if (change.type === 'added') {
-             const data = { id: change.doc.id, ...change.doc.data() } as QueueItem;
-             // Show toast
-             if (data.addedByUserId !== useAppStore.getState().userId) {
-               useAppStore.getState().addToast(`${data.addedBy} added "${data.title}"`, 'success');
-             }
-           }
-         });
+        snapshot.docChanges().forEach((change) => {
+          if (change.type === 'added') {
+            const data = { id: change.doc.id, ...change.doc.data() } as QueueItem;
+            if (data.addedByUserId !== useAppStore.getState().userId) {
+              useAppStore.getState().addToast(`${data.addedBy} added "${data.title}"`, 'success');
+            }
+          }
+        });
       }
       queueInitial = false;
     }, (error) => {
@@ -160,45 +165,159 @@ export function useRoomSync(roomId: string | undefined) {
       console.log("[Sync] Playback snapshot info:", error.message || error);
     });
 
-    // Update lastSeen for current user periodically if they are in the participants list
-    let interval: NodeJS.Timeout | null = null;
-    const storeState = useAppStore.getState();
-    const { nickname, isHost, avatarUrl } = storeState;
-    if (userId && nickname) {
-       // Silently ensure we are in the room if we have a nickname
-       const userRef = doc(db, `rooms/${roomId}/participants`, userId);
-       import('firebase/firestore').then(({ setDoc }) => {
-           setDoc(userRef, { 
-              id: userId,
-              nickname,
-              isHost,
-              role: isHost ? 'host' : 'guest',
-              avatarUrl: avatarUrl || '',
-              lastSeen: Date.now()
-           }, { merge: true }).catch(() => {});
-        });
-
-        upsertUserProfile({
-          userId,
-          nickname,
-          role: isHost ? 'host' : 'guest',
-          avatarUrl: avatarUrl || '',
-          roomId,
-        });
-
-       interval = setInterval(() => {
-         import('firebase/firestore').then(({ updateDoc }) => {
-           updateDoc(userRef, { lastSeen: Date.now() }).catch(() => {});
-         });
-       }, 30000); // 30s is enough to be "active" while reducing writes
-    }
-
     return () => {
       roomUnsub();
       partUnsub();
       queueUnsub();
       playUnsub();
-      if (interval) clearInterval(interval);
     };
   }, [roomId, setCurrentRoom, setParticipants, setQueue, setPlaybackState, userId, setIsHost]);
+
+  // Dedicated real-time presence effect (runs once user has a nickname, including right after NicknameModal)
+  useEffect(() => {
+    if (!roomId || !userId || !nickname) return;
+
+    const userRef = doc(db, `rooms/${roomId}/participants`, userId);
+    const IDLE_TIMEOUT_MS = 90000;
+    const HEARTBEAT_MS = 30000;
+
+    let active = true;
+    let isIdle = false;
+    let lastStatus: 'online' | 'idle' | 'offline' | null = null;
+    let lastWriteAt = 0;
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const getCurrentStatus = (): 'online' | 'idle' | 'offline' => {
+      if (!navigator.onLine) return 'offline';
+      if (document.visibilityState === 'hidden' || !document.hasFocus()) return 'idle';
+      if (isIdle) return 'idle';
+      return 'online';
+    };
+
+    const writePresence = (status: 'online' | 'idle' | 'offline', force = false) => {
+      if (!active && status !== 'offline') return;
+      const now = Date.now();
+      if (!force && status === lastStatus && now - lastWriteAt < 20000) return;
+      lastStatus = status;
+      lastWriteAt = now;
+      updateDoc(userRef, {
+        status,
+        isOnline: status === 'online',
+        lastSeen: now,
+      }).catch(() => {});
+    };
+
+    const initialStatus = getCurrentStatus();
+    lastStatus = initialStatus;
+    lastWriteAt = Date.now();
+
+    // Ensure participant doc exists on mount / room rejoin without overwriting existing joinedAt or score
+    import('firebase/firestore').then(({ setDoc }) => {
+      if (!active) return;
+      setDoc(userRef, {
+        id: userId,
+        nickname,
+        isHost,
+        role: isHost ? 'host' : 'guest',
+        avatarUrl: avatarUrl || '',
+        status: initialStatus,
+        isOnline: initialStatus === 'online',
+        lastSeen: Date.now(),
+      }, { merge: true }).catch(() => {});
+    });
+
+    upsertUserProfile({
+      userId,
+      nickname,
+      role: isHost ? 'host' : 'guest',
+      avatarUrl: avatarUrl || '',
+      roomId,
+    });
+
+    const resetIdleTimer = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        isIdle = true;
+        writePresence('idle', true);
+      }, IDLE_TIMEOUT_MS);
+    };
+
+    const handleActivity = () => {
+      const wasIdle = isIdle;
+      isIdle = false;
+      resetIdleTimer();
+      if (wasIdle) {
+        const nextStatus = getCurrentStatus();
+        writePresence(nextStatus, true);
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        writePresence('idle', true);
+      } else {
+        isIdle = false;
+        resetIdleTimer();
+        writePresence(getCurrentStatus(), true);
+      }
+    };
+
+    const handleFocus = () => {
+      isIdle = false;
+      resetIdleTimer();
+      writePresence(getCurrentStatus(), true);
+    };
+
+    const handleBlur = () => {
+      writePresence('idle', true);
+    };
+
+    const handleOnline = () => {
+      writePresence(getCurrentStatus(), true);
+    };
+
+    const handleOffline = () => {
+      writePresence('offline', true);
+    };
+
+    const handlePageHide = () => {
+      writePresence('offline', true);
+    };
+
+    resetIdleTimer();
+
+    const heartbeat = setInterval(() => {
+      const nextStatus = getCurrentStatus();
+      if (nextStatus === 'online') {
+        writePresence('online', true);
+      } else if (lastStatus !== nextStatus) {
+        writePresence(nextStatus, true);
+      }
+    }, HEARTBEAT_MS);
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleFocus);
+    window.addEventListener('blur', handleBlur);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('pointerdown', handleActivity, { passive: true });
+    window.addEventListener('keydown', handleActivity, { passive: true });
+    window.addEventListener('touchstart', handleActivity, { passive: true });
+
+    return () => {
+      active = false;
+      clearInterval(heartbeat);
+      if (idleTimer) clearTimeout(idleTimer);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('blur', handleBlur);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('pointerdown', handleActivity);
+      window.removeEventListener('keydown', handleActivity);
+      window.removeEventListener('touchstart', handleActivity);
+    };
+  }, [roomId, userId, nickname, isHost, avatarUrl]);
 }

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { Star, Trophy, Music, X, Sparkles } from 'lucide-react';
+import { Star, Trophy, X } from 'lucide-react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAppStore } from '../store';
@@ -20,35 +20,35 @@ export function getPerformanceMetadata(score: number) {
   if (score >= 95) {
     return {
       stars: 5,
-      badge: "Legendary Icon! 👑",
+      badge: "Legendary Icon!",
       color: "text-amber-500",
       description: "Absolutely stunning! You have perfect pitch and outstanding expression!"
     };
   } else if (score >= 90) {
     return {
       stars: 5,
-      badge: "Outstanding Performance! 🌟",
+      badge: "Outstanding Performance!",
       color: "text-emerald-500",
       description: "Incredible vocal control and timing. You owned the stage!"
     };
   } else if (score >= 85) {
     return {
       stars: 4,
-      badge: "Professional Soloist ✨",
+      badge: "Professional Soloist",
       color: "text-blue-500",
       description: "Great stability and rhythm. Outstanding delivery!"
     };
   } else if (score >= 78) {
     return {
       stars: 4,
-      badge: "Rising Star 🎸",
+      badge: "Rising Star",
       color: "text-purple-500",
       description: "Wonderful performance! Keep practicing to reach the peak."
     };
   } else {
     return {
       stars: 3,
-      badge: "Energetic Performer 🎤",
+      badge: "Energetic Performer",
       color: "text-zinc-500",
       description: "Terrific energy and presence! Your passion is infectious."
     };
@@ -320,9 +320,8 @@ export const KaraokeScoreModal: React.FC<{ roomId: string | null }> = ({ roomId 
             </h2>
             
             {/* Song Title details */}
-            <p className="text-xs text-gray-500 mb-3 flex items-center gap-1">
-              <Music className="w-3 h-3 shrink-0 text-amber-500" />
-              <span className="font-medium truncate max-w-[200px]">{performance.songTitle}</span>
+            <p className="text-xs text-gray-500 mb-3 text-center">
+              <span className="font-medium truncate block max-w-[220px]">{performance.songTitle}</span>
             </p>
 
             {/* Star Rating */}
@@ -350,9 +349,7 @@ export const KaraokeScoreModal: React.FC<{ roomId: string | null }> = ({ roomId 
               <span className="text-7xl font-black tracking-tighter text-transparent bg-clip-text bg-gradient-to-b from-yellow-400 via-amber-500 to-amber-600 leading-none">
                 {performance.score}
               </span>
-              <span className="text-2xl font-black text-gray-400 leading-none tracking-tight ml-1">/ 100</span>
-              <div className="text-[10px] uppercase tracking-widest text-[#d97706] font-bold mt-1.5 flex items-center justify-center gap-1">
-                <Sparkles className="w-3 h-3 text-amber-500 animate-pulse" />
+              <div className="text-[10px] uppercase tracking-widest text-[#d97706] font-bold mt-1.5">
                 {meta.badge}
               </div>
             </div>
