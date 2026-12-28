@@ -34,6 +34,94 @@ function handleFirestoreError(error: unknown, operationType: OperationType, path
   throw new Error(JSON.stringify(errInfo));
 }
 
+export async function upsertUserProfile(params: {
+  userId: string;
+  nickname?: string;
+  role?: 'host' | 'guest';
+  avatarUrl?: string;
+  roomId?: string;
+  forceRole?: boolean;
+}) {
+  const { userId, nickname, role, avatarUrl, roomId, forceRole } = params;
+  if (!userId) return;
+
+  const userRef = doc(db, 'users', userId);
+  const now = Date.now();
+  const cleanNickname = nickname?.trim();
+
+  try {
+    const userSnap = await getDoc(userRef);
+    if (!userSnap.exists()) {
+      const newProfile: Record<string, any> = {
+        userId,
+        nickname: cleanNickname || 'Guest',
+        role: role || 'guest',
+        avatarUrl: avatarUrl || '',
+        lastRoomId: roomId || '',
+        trialStartedAt: now,
+        trialExpiresAt: now + 30 * 60 * 1000,
+        lastTrialResetDate: new Date(now).toISOString().split('T')[0],
+        subscription: {
+          planType: 'none',
+          purchaseDate: 0,
+          expirationDate: 0,
+          status: 'free_trial',
+        },
+        createdAt: now,
+        lastSeen: now,
+        updatedAt: now,
+      };
+      await setDoc(userRef, newProfile, { merge: true });
+    } else {
+      const existing = userSnap.data() || {};
+      const updates: Record<string, any> = {
+        userId,
+        lastSeen: now,
+        updatedAt: now,
+      };
+
+      if (cleanNickname) {
+        updates.nickname = cleanNickname;
+      } else if (!existing.nickname) {
+        updates.nickname = 'Guest';
+      }
+
+      if (role) {
+        if (forceRole || role === 'host' || !existing.role) {
+          updates.role = role;
+        }
+      } else if (!existing.role) {
+        updates.role = 'guest';
+      }
+
+      if (avatarUrl) {
+        updates.avatarUrl = avatarUrl;
+      }
+
+      if (roomId) {
+        updates.lastRoomId = roomId;
+      }
+
+      if (!existing.createdAt) {
+        updates.createdAt = now;
+      }
+
+      if (!existing.subscription || !existing.subscription.status) {
+        updates.subscription = {
+          planType: existing.subscription?.planType || 'none',
+          purchaseDate: existing.subscription?.purchaseDate || 0,
+          expirationDate: existing.subscription?.expirationDate || 0,
+          status: existing.subscription?.status || 'free_trial',
+        };
+      }
+
+      await setDoc(userRef, updates, { merge: true });
+    }
+  } catch (err) {
+    console.warn('Unable to sync user profile to users collection:', err);
+  }
+}
+
 export async function createRoom(hostId: string): Promise<string> {
   let roomCode = generateRoomCode();
   
@@ -116,6 +204,13 @@ export async function createRoom(hostId: string): Promise<string> {
     handleFirestoreError(error, OperationType.WRITE, `rooms/${roomRef.id}/playbackState/current`);
   }
 
+  await upsertUserProfile({
+    userId: hostId,
+    role: 'host',
+    roomId: roomRef.id,
+    forceRole: true,
+  });
+
   return roomRef.id;
 }
 
@@ -146,6 +241,13 @@ export async function joinRoomParticipant(roomId: string, userId: string, nickna
       lastSeen: Date.now(),
     };
     await setDoc(participantRef, participant, { merge: true });
+    await upsertUserProfile({
+      userId,
+      nickname,
+      role: isHost ? 'host' : 'guest',
+      avatarUrl: participant.avatarUrl,
+      roomId,
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `rooms/${roomId}/participants/${userId}`);
   }
@@ -185,6 +287,13 @@ export async function leaveRoomSafely(roomId: string, userId: string, isHost: bo
           hostId: newHost.id,
           isPremium: newHostIsPremium,
           "settings.queueLimit": newHostIsPremium ? 200 : 50
+        });
+        await upsertUserProfile({
+          userId: newHost.id,
+          nickname: newHost.nickname,
+          role: 'host',
+          roomId,
+          forceRole: true,
         });
       }
     } catch (err) {

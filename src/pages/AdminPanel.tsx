@@ -369,14 +369,14 @@ export default function AdminPanel() {
                         <tbody className="divide-y divide-gray-100">
                           {dashboardData.customers.map((c, idx) => (
                             <tr
-                              key={`cust-row-${c.id || idx}-${idx}`}
+                              key={`cust-row-${c.userId || c.id || idx}-${idx}`}
                               className="hover:bg-gray-50 transition-colors"
                             >
                               <td className="px-6 py-4 font-bold text-gray-900">
                                 {c.nickname || "Guest"}
                               </td>
                               <td className="px-6 py-4 text-xs font-mono text-gray-500">
-                                {c.id}
+                                {c.userId || c.id}
                               </td>
                               <td className="px-6 py-4 font-bold text-gray-700 capitalize">
                                 {c.role || "guest"}
@@ -392,10 +392,12 @@ export default function AdminPanel() {
                                           : "bg-red-100 text-red-700"
                                     }`}
                                   >
-                                    {c.subscription.status.replace("_", " ")}
+                                    {c.subscription.status.replace(/_/g, " ")}
                                   </span>
                                 ) : (
-                                  "None"
+                                  <span className="px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider bg-blue-100 text-blue-700">
+                                    free trial
+                                  </span>
                                 )}
                               </td>
                             </tr>

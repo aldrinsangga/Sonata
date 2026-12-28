@@ -642,32 +642,154 @@ app.post("/api/admin/extend", requireAdminAuth, async (req, res) => {
 app.get("/api/admin/dashboard-stats", requireAdminAuth, async (req, res) => {
   try {
     // 1. Get Karaoke Rooms
-    const roomsSnap = await getDocs(collection(db, "rooms"));
-    const allRooms = roomsSnap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
+    let allRooms: any[] = [];
+    try {
+      const roomsSnap = await getDocs(collection(db, "rooms"));
+      allRooms = roomsSnap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
+    } catch (err: any) {
+      console.warn("Dashboard rooms query warning:", err?.message || err);
+    }
 
     // 1b. Get Participants (for all rooms)
-    const participantsSnap = await getDocs(collectionGroup(db, "participants"));
-    const karaokeParticipants = participantsSnap.docs.map(d => {
-      const data = d.data() as any;
-      const roomId = d.ref.parent.parent ? d.ref.parent.parent.id : 'unknown';
-      return { id: d.id, roomId, ...data };
-    });
+    let karaokeParticipants: any[] = [];
+    try {
+      const participantsSnap = await getDocs(collectionGroup(db, "participants"));
+      karaokeParticipants = participantsSnap.docs.map(d => {
+        const data = d.data() as any;
+        const roomId = d.ref.parent.parent ? d.ref.parent.parent.id : 'unknown';
+        return { id: d.id, roomId, ...data };
+      });
+    } catch (err: any) {
+      console.warn("Dashboard participants query warning:", err?.message || err);
+    }
 
     // 2. Get Users
-    const usersSnap = await getDocs(collection(db, "users"));
-    const customers = usersSnap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
+    let rawUsers: any[] = [];
+    try {
+      const usersSnap = await getDocs(collection(db, "users"));
+      rawUsers = usersSnap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
+    } catch (err: any) {
+      console.warn("Dashboard users query warning:", err?.message || err);
+    }
+
+    // Merge users, room participants, and room hosts so existing & active profiles always appear
+    const hostIds = new Set<string>(
+      allRooms.map(r => r.hostId).filter((id: any) => typeof id === 'string' && id.length > 0)
+    );
+    const customerMap = new Map<string, any>();
+
+    for (const u of rawUsers) {
+      const uid = u.userId || u.id;
+      if (!uid) continue;
+      const normalizedRole = u.role || (hostIds.has(uid) ? "host" : "guest");
+      customerMap.set(uid, {
+        ...u,
+        id: uid,
+        userId: uid,
+        nickname: u.nickname?.trim() || "Guest",
+        role: normalizedRole,
+        subscription: u.subscription?.status
+          ? u.subscription
+          : {
+              planType: u.subscription?.planType || "none",
+              purchaseDate: u.subscription?.purchaseDate || 0,
+              expirationDate: u.subscription?.expirationDate || 0,
+              status: "free_trial",
+            },
+        lastSeen: u.lastSeen || u.updatedAt || u.createdAt || 0,
+      });
+    }
+
+    for (const p of karaokeParticipants) {
+      const uid = p.id;
+      if (!uid) continue;
+      const participantRole = (p.role === "host" || p.isHost === true || hostIds.has(uid)) ? "host" : "guest";
+      const existing = customerMap.get(uid);
+      const pSeen = p.lastSeen || p.joinedAt || 0;
+      if (!existing) {
+        customerMap.set(uid, {
+          id: uid,
+          userId: uid,
+          nickname: p.nickname?.trim() || "Guest",
+          role: participantRole,
+          avatarUrl: p.avatarUrl || "",
+          lastRoomId: p.roomId || "",
+          subscription: {
+            planType: "none",
+            purchaseDate: 0,
+            expirationDate: 0,
+            status: "free_trial",
+          },
+          createdAt: p.joinedAt || pSeen || 0,
+          lastSeen: pSeen,
+        });
+      } else {
+        const shouldUseParticipantName =
+          p.nickname?.trim() &&
+          (existing.nickname === "Guest" || pSeen >= (existing.lastSeen || 0));
+        customerMap.set(uid, {
+          ...existing,
+          nickname: shouldUseParticipantName ? p.nickname.trim() : existing.nickname,
+          role: (existing.role === "host" || participantRole === "host") ? "host" : "guest",
+          avatarUrl: existing.avatarUrl || p.avatarUrl || "",
+          lastRoomId: p.roomId || existing.lastRoomId || "",
+          lastSeen: Math.max(existing.lastSeen || 0, pSeen),
+        });
+      }
+    }
+
+    for (const room of allRooms) {
+      const uid = room.hostId;
+      if (!uid) continue;
+      if (!customerMap.has(uid)) {
+        customerMap.set(uid, {
+          id: uid,
+          userId: uid,
+          nickname: room.hostNickname?.trim() || "Host",
+          role: "host",
+          lastRoomId: room.id,
+          subscription: {
+            planType: "none",
+            purchaseDate: 0,
+            expirationDate: 0,
+            status: room.isPremium ? "premium_active" : "free_trial",
+          },
+          createdAt: room.createdAt || 0,
+          lastSeen: room.createdAt || 0,
+        });
+      } else {
+        const existing = customerMap.get(uid);
+        if (existing.role !== "host") {
+          customerMap.set(uid, { ...existing, role: "host" });
+        }
+      }
+    }
+
+    const customers = Array.from(customerMap.values()).sort(
+      (a, b) => (b.lastSeen || b.createdAt || 0) - (a.lastSeen || a.createdAt || 0)
+    );
 
     // 3. Get Support Tickets
-    const supportSnap = await getDocs(collection(db, "support_tickets"));
-    const supportTickets = supportSnap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
+    let supportTickets: any[] = [];
+    try {
+      const supportSnap = await getDocs(collection(db, "support_tickets"));
+      supportTickets = supportSnap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
+    } catch (err: any) {
+      console.warn("Dashboard support tickets query warning:", err?.message || err);
+    }
 
     // 4. Get Played Songs
-    const queueSnap = await getDocs(query(collectionGroup(db, "queue"), where("status", "==", "played")));
-    const karaokePlayedSongs = queueSnap.docs.map(d => {
-      const data = d.data() as any;
-      const roomId = d.ref.parent.parent ? d.ref.parent.parent.id : 'unknown';
-      return { id: d.id, roomId, ...data };
-    });
+    let karaokePlayedSongs: any[] = [];
+    try {
+      const queueSnap = await getDocs(query(collectionGroup(db, "queue"), where("status", "==", "played")));
+      karaokePlayedSongs = queueSnap.docs.map(d => {
+        const data = d.data() as any;
+        const roomId = d.ref.parent.parent ? d.ref.parent.parent.id : 'unknown';
+        return { id: d.id, roomId, ...data };
+      });
+    } catch (err: any) {
+      console.warn("Dashboard played songs query warning:", err?.message || err);
+    }
 
     const openTickets = supportTickets.filter(t => (t.status || "open") === "open").length;
 

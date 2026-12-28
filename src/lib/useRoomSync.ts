@@ -3,6 +3,7 @@ import { doc, onSnapshot, collection, query, orderBy, getDocs, updateDoc, delete
 import { db } from './firebase';
 import { useAppStore } from '../store';
 import { Room, Participant, QueueItem, PlaybackState } from './types';
+import { upsertUserProfile } from './roomService';
 
 export function useRoomSync(roomId: string | undefined) {
   const { 
@@ -167,14 +168,23 @@ export function useRoomSync(roomId: string | undefined) {
        // Silently ensure we are in the room if we have a nickname
        const userRef = doc(db, `rooms/${roomId}/participants`, userId);
        import('firebase/firestore').then(({ setDoc }) => {
-          setDoc(userRef, { 
-             id: userId,
-             nickname,
-             isHost,
-             avatarUrl: avatarUrl || '',
-             lastSeen: Date.now()
-          }, { merge: true }).catch(() => {});
-       });
+           setDoc(userRef, { 
+              id: userId,
+              nickname,
+              isHost,
+              role: isHost ? 'host' : 'guest',
+              avatarUrl: avatarUrl || '',
+              lastSeen: Date.now()
+           }, { merge: true }).catch(() => {});
+        });
+
+        upsertUserProfile({
+          userId,
+          nickname,
+          role: isHost ? 'host' : 'guest',
+          avatarUrl: avatarUrl || '',
+          roomId,
+        });
 
        interval = setInterval(() => {
          import('firebase/firestore').then(({ updateDoc }) => {

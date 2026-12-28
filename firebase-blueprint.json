@@ -85,6 +85,11 @@
       "properties": {
         "userId": { "type": "string" },
         "nickname": { "type": "string" },
+        "role": { "type": "string", "enum": ["host", "guest"] },
+        "avatarUrl": { "type": "string" },
+        "lastRoomId": { "type": "string" },
+        "lastSeen": { "type": "number" },
+        "updatedAt": { "type": "number" },
         "trialStartedAt": { "type": "number" },
         "trialExpiresAt": { "type": "number" },
         "subscription": {

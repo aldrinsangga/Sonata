@@ -5,6 +5,7 @@ import { useAppStore, ANIMAL_AVATARS } from '../store';
 import { doc, updateDoc, setDoc, getDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { openCrispChat } from '../lib/crisp';
+import { upsertUserProfile } from '../lib/roomService';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -68,6 +69,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, r
       if (participantChanged) {
         const participantDocRef = doc(db, `rooms/${roomId}/participants`, userId);
         await setDoc(participantDocRef, participantUpdates, { merge: true });
+        await upsertUserProfile({
+          userId,
+          nickname: participantUpdates.nickname || nickname,
+          role: isHost ? 'host' : 'guest',
+          avatarUrl: participantUpdates.avatarUrl || avatarUrl,
+          roomId,
+        });
       }
 
       // 2. Auto Karaoke search filter
@@ -108,6 +116,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, r
     try {
       const participantDocRef = doc(db, `rooms/${roomId}/participants`, userId);
       await setDoc(participantDocRef, { nickname: tempNickname.trim(), lastSeen: Date.now() }, { merge: true });
+      await upsertUserProfile({
+        userId,
+        nickname: tempNickname.trim(),
+        role: isHost ? 'host' : 'guest',
+        avatarUrl,
+        roomId,
+      });
 
       setNickname(tempNickname.trim());
       setSaveSuccess(true);
@@ -199,6 +214,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, r
         isPremium: newHostIsPremium,
         "settings.queueLimit": newHostIsPremium ? 200 : 50,
         pendingDisplayRequests: currentRequests.filter(r => r.userId !== reqUserId)
+      });
+
+      await upsertUserProfile({
+        userId: reqUserId,
+        role: 'host',
+        roomId,
+        forceRole: true,
       });
 
       useAppStore.getState().setIsHost(false);

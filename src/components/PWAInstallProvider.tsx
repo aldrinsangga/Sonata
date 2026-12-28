@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Apple, Chrome, Monitor, Smartphone, Share2, PlusSquare, ExternalLink, CheckCircle, Smartphone as PhoneIcon } from 'lucide-react';
+import { SLogo } from './SLogo';
 
 interface PWAInstallContextType {
   isInstallable: boolean;
@@ -162,7 +163,7 @@ export default function PWAInstallProvider({ children }: { children: React.React
                 </button>
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 bg-white rounded-2xl flex items-center justify-center shadow-inner">
-                    <span className="text-[#ff0000] font-black tracking-tighter text-lg">S</span>
+                    <SLogo className="w-5 h-5 text-[#ff0000]" />
                   </div>
                   <div>
                     <h3 className="font-extrabold text-lg tracking-tight">Install Sonata App</h3>

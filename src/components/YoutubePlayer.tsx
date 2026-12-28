@@ -64,6 +64,12 @@ export default function AppYoutubePlayer({
   const currentQueueItem = (playbackState?.currentQueueItemId ? queue.find(q => q.id === playbackState.currentQueueItemId) : null) ||
                            playingSongInQueue ||
                            (currentVideoId ? (queue.find(q => q.videoId === currentVideoId && q.status !== 'played') || queue.find(q => q.videoId === currentVideoId)) : null);
+  const isSongOwner = Boolean(
+    currentQueueItem && (
+      (currentQueueItem.addedByUserId && userId && currentQueueItem.addedByUserId === userId) ||
+      (!currentQueueItem.addedByUserId && currentQueueItem.addedBy && nickname && currentQueueItem.addedBy.toLowerCase() === nickname.toLowerCase())
+    )
+  );
 
   const [likes, setLikes] = useState<string[]>([]);
   const [dislikes, setDislikes] = useState<string[]>([]);
@@ -311,17 +317,29 @@ export default function AppYoutubePlayer({
   const advanceToNextSong = async (reason: 'ended' | 'skip' | 'error' = 'ended') => {
     if (!roomId) return;
     const store = useAppStore.getState();
-    const { queue, isHost, isDisplayDevice, playbackState } = store;
+    const { queue, isHost, isDisplayDevice, playbackState, userId: currentUserId, nickname: currentNickname } = store;
 
-    if (!isHost && !isDisplayDevice) {
-      store.addToast('Only the room host can skip songs.', 'info');
+    const activeVideoId = playbackState?.currentVideoId || currentVideoId;
+    const activeQueueItemId = playbackState?.currentQueueItemId;
+
+    // Identify currently playing / active items in queue
+    const currentPlayingItems = queue.filter(q => 
+      (activeQueueItemId && q.id === activeQueueItemId) ||
+      (q.status === 'playing') ||
+      (activeVideoId && q.videoId === activeVideoId && q.status !== 'played')
+    );
+
+    const isOwnerOfCurrent = currentPlayingItems.some(q =>
+      (q.addedByUserId && currentUserId && q.addedByUserId === currentUserId) ||
+      (!q.addedByUserId && q.addedBy && currentNickname && q.addedBy.toLowerCase() === currentNickname.toLowerCase())
+    );
+
+    if (!isHost && !isDisplayDevice && !(reason === 'skip' && isOwnerOfCurrent)) {
+      store.addToast('Only the host or the user who added this song can skip it.', 'info');
       return;
     }
 
     try {
-      const activeVideoId = playbackState?.currentVideoId || currentVideoId;
-      const activeQueueItemId = playbackState?.currentQueueItemId;
-
       const player = getSafePlayer();
       let playerCurrentTime = 0;
       if (player && typeof player.getCurrentTime === 'function') {
@@ -332,13 +350,6 @@ export default function AppYoutubePlayer({
         }
       }
 
-      // Identify currently playing / active items in queue
-      const currentPlayingItems = queue.filter(q => 
-        (activeQueueItemId && q.id === activeQueueItemId) ||
-        (q.status === 'playing') ||
-        (activeVideoId && q.videoId === activeVideoId && q.status !== 'played')
-      );
-
       let hasScoredThisAdvance = false;
 
       // Mark all current active items as 'played' in Firestore
@@ -347,7 +358,10 @@ export default function AppYoutubePlayer({
           const sameItemPlaybackTime =
             playbackState?.currentQueueItemId === item.id &&
             typeof playbackState?.currentPlaybackTime === 'number'
-              ? playbackState.currentPlaybackTime
+              ? playbackState.currentPlaybackTime +
+                (playbackState.isPlaying && localUpdateRef.current.serverUpdatedAt > 0
+                  ? Math.max(0, (Date.now() - localUpdateRef.current.localReceivedAt) / 1000)
+                  : 0)
               : 0;
           const elapsedSeconds = Math.max(
             playerCurrentTime,
@@ -980,6 +994,7 @@ export default function AppYoutubePlayer({
   const onStateChange: YouTubeProps['onStateChange'] = (event) => {
     // 0 is ENDED, 1 is PLAYING, 2 is PAUSED
     if (event.data === 0) {
+      setIsTransitioning(true);
       onEnd(event);
       return;
     }
@@ -1109,12 +1124,20 @@ export default function AppYoutubePlayer({
     if (currentVideoId && currentVideoId !== prevVideoRef.current) {
       setIsTransitioning(true);
       timer = setTimeout(() => setIsTransitioning(false), 3000);
+    } else if (!currentVideoId) {
+      setIsTransitioning(false);
     }
     prevVideoRef.current = currentVideoId;
     return () => {
       if (timer) clearTimeout(timer);
     };
   }, [currentVideoId]);
+
+  useEffect(() => {
+    if (!isTransitioning) return;
+    const safetyTimer = setTimeout(() => setIsTransitioning(false), 4500);
+    return () => clearTimeout(safetyTimer);
+  }, [isTransitioning]);
 
   // Forcibly play the video whenever the video ID changes or isPlaying is active, to guarantee continuous autoplay!
   useEffect(() => {
@@ -1265,6 +1288,7 @@ export default function AppYoutubePlayer({
       playsinline: 1,
       controls: 0,
       disablekb: 1,
+      iv_load_policy: 3,
       mute: isGuest ? 1 : 0,
       origin: window.location.origin,
     },
@@ -1468,17 +1492,25 @@ export default function AppYoutubePlayer({
         >
           <div className="w-full h-full overflow-hidden relative pointer-events-auto">
             {currentVideoId ? (
-              <YouTube 
-                videoId={currentVideoId}
-                opts={opts}
-                onReady={onReady}
-                onStateChange={onStateChange}
-                onEnd={onEnd}
-                onError={onError}
-                className="w-full h-full"
-                iframeClassName="w-full h-full pb-[1px]"
-              />
+              <div className="w-full h-full pointer-events-none">
+                <YouTube 
+                  videoId={currentVideoId}
+                  opts={opts}
+                  onReady={onReady}
+                  onStateChange={onStateChange}
+                  onEnd={onEnd}
+                  onError={onError}
+                  className="w-full h-full pointer-events-none"
+                  iframeClassName="w-full h-full pb-[1px] pointer-events-none"
+                />
+              </div>
             ) : null}
+            {/* Block clicks into the YouTube iframe (end-screen cards, logos, links) */}
+            <div
+              className="absolute inset-0 bg-transparent z-10 pointer-events-auto select-none"
+              onClick={(e) => e.stopPropagation()}
+              onContextMenu={(e) => e.preventDefault()}
+            />
             {isFullscreen && (
               <>
                 <KaraokeScoreModal roomId={roomId} />
@@ -1772,7 +1804,7 @@ export default function AppYoutubePlayer({
       >
         <div className="w-full h-full overflow-hidden relative pointer-events-auto">
           {!currentVideoId && renderEmptyState()}
-          <div className={!currentVideoId ? "hidden" : "w-full h-full"}>
+          <div className={!currentVideoId ? "hidden" : "w-full h-full pointer-events-none"}>
             <YouTube 
               videoId={currentVideoId || lastPlayedSong?.videoId || "oVAyWQHzHJI"}
               opts={opts}
@@ -1780,8 +1812,8 @@ export default function AppYoutubePlayer({
               onStateChange={onStateChange}
               onEnd={onEnd}
               onError={onError}
-              className="w-full h-full"
-              iframeClassName="w-full h-full pb-[1px]" // tiny hack to hide youtube timeline
+              className="w-full h-full pointer-events-none"
+              iframeClassName="w-full h-full pb-[1px] pointer-events-none" // tiny hack to hide youtube timeline & block embed clicks
             />
           </div>
           
@@ -1800,10 +1832,12 @@ export default function AppYoutubePlayer({
             </div>
           )}
 
-          {/* Guest Overlay to prevent any interaction with YouTube iframe */}
-          {!isHost && (
-            <div className="absolute inset-0 bg-transparent z-10 pointer-events-auto" />
-          )}
+          {/* Always-on shield for host & guests to prevent clicking YouTube end-screen suggestions or redirecting to YouTube */}
+          <div
+            className="absolute inset-0 bg-transparent z-10 pointer-events-auto select-none"
+            onClick={(e) => e.stopPropagation()}
+            onContextMenu={(e) => e.preventDefault()}
+          />
 
           {errorMsg && (
             <div className="absolute inset-0 bg-black/80 flex items-center justify-center z-20">
@@ -1850,9 +1884,9 @@ export default function AppYoutubePlayer({
         )}
       </div>
 
-      {/* Guest Controls below the video (Like, Dislike, Theater, Fullscreen) */}
+      {/* Guest Controls below the video (Like, Dislike, Skip for owner, Theater, Fullscreen) */}
       {!isHost && (
-        <div className="w-full mt-3 flex items-center justify-center gap-4 bg-white py-2">
+        <div className="w-full mt-3 px-2 flex flex-wrap items-center justify-center gap-2 sm:gap-4 bg-white py-2">
           {/* Like */}
           <button
             onClick={(e) => { e.stopPropagation(); handleVote(true); }}
@@ -1878,6 +1912,18 @@ export default function AppYoutubePlayer({
             <ThumbsDown className={`w-4 h-4 sm:w-5 sm:h-5 ${hasDisliked ? 'fill-white' : ''}`} />
             <span className="font-black">{dislikes.length}</span>
           </button>
+
+          {/* Skip button for the user who added the current song */}
+          {isSongOwner && currentVideoId && (
+            <button
+              onClick={(e) => { e.stopPropagation(); handleSkip(); }}
+              className="px-4 py-2 flex items-center gap-1.5 rounded-full bg-[#ff0000] hover:bg-[#cc0000] text-white transition-all text-sm font-bold shadow-md active:scale-95 cursor-pointer"
+              title="Skip your song"
+            >
+              <SkipForward className="w-4 h-4 sm:w-5 sm:h-5" fill="currentColor" />
+              <span className="font-black">Skip</span>
+            </button>
+          )}
 
           {/* Divider */}
           <div className="w-[1px] h-6 bg-gray-300 mx-1" />
